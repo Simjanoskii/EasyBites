@@ -7,14 +7,44 @@ require_once __DIR__ . '/InputValidator.php';
 
 final class OrderService extends EntityService
 {
+    private OrderDAO $orders;
     private UserDAO $users;
     private RestaurantDAO $restaurants;
 
     public function __construct(OrderDAO $dao, UserDAO $users, RestaurantDAO $restaurants)
     {
         parent::__construct($dao);
+        $this->orders = $dao;
         $this->users = $users;
         $this->restaurants = $restaurants;
+    }
+
+    public function findAllForUser(int $userId): array
+    {
+        return array_map([$this, 'present'], $this->orders->findAllForUser($userId));
+    }
+
+    public function findByIdForUser(int $id, int $userId): array
+    {
+        $record = $this->orders->findById($id);
+        if ($record === null) {
+            throw new OutOfBoundsException('The requested record was not found.');
+        }
+        if ((int) $record['user_id'] !== $userId) {
+            throw new AuthorizationException('You do not have permission to access this order.');
+        }
+        return $this->present($record);
+    }
+
+    public function assertCustomerOwnsOrder(int $id, int $userId): void
+    {
+        $record = $this->orders->findById($id);
+        if ($record === null) {
+            throw new OutOfBoundsException('The requested record was not found.');
+        }
+        if ((int) $record['user_id'] !== $userId) {
+            throw new AuthorizationException('You do not have permission to modify this order.');
+        }
     }
 
     protected function validate(array $data, bool $creating): array
@@ -48,10 +78,10 @@ final class OrderService extends EntityService
         } elseif ($creating) {
             $record['status'] = 'pending';
         }
-        if (array_key_exists('total', $data)) {
-            $record['total'] = InputValidator::money($data['total'], 'total');
-        } elseif ($creating) {
+        if ($creating) {
             $record['total'] = '0.00';
+        } elseif (array_key_exists('total', $data)) {
+            $record['total'] = InputValidator::money($data['total'], 'total');
         }
         if (array_key_exists('delivery_address', $data)) {
             $record['delivery_address'] = InputValidator::text($data['delivery_address'], 'delivery_address', 255);

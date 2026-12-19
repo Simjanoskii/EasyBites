@@ -9,10 +9,11 @@ use OpenApi\Attributes as OA;
     info: new OA\Info(
         title: 'EasyBites API',
         version: '1.0.0',
-        description: 'Milestone 3 development API for EasyBites. Authentication and role authorization are not part of this milestone; keep the API on a local development server.',
+        description: 'Milestone 4 development API for EasyBites. JWT authentication and role authorization are enabled for protected operations; keep the API on a local development server.',
         contact: new OA\Contact(name: 'EasyBites project')
     ),
     servers: [new OA\Server(url: API_BASE_URL, description: 'Current application host and base path')],
+    security: [['bearerAuth' => []]],
     tags: [
         new OA\Tag(name: 'Users'),
         new OA\Tag(name: 'Restaurants'),
@@ -22,6 +23,7 @@ use OpenApi\Attributes as OA;
         new OA\Tag(name: 'Reviews'),
         new OA\Tag(name: 'Weather'),
         new OA\Tag(name: 'Documentation'),
+        new OA\Tag(name: 'Authentication'),
     ],
     components: new OA\Components(
         schemas: [
@@ -53,6 +55,21 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'full_name', type: 'string', minLength: 1, maxLength: 120),
                 new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 254),
                 new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8, maxLength: 128, writeOnly: true),
+            ]),
+            new OA\Schema(schema: 'AuthCredentials', type: 'object', required: ['email', 'password'], additionalProperties: false, properties: [
+                new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 254),
+                new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8, maxLength: 128, writeOnly: true),
+            ]),
+            new OA\Schema(schema: 'AuthRegister', type: 'object', required: ['full_name', 'email', 'password'], additionalProperties: false, properties: [
+                new OA\Property(property: 'full_name', type: 'string', minLength: 1, maxLength: 120),
+                new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 254),
+                new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8, maxLength: 128, writeOnly: true),
+            ]),
+            new OA\Schema(schema: 'AuthLoginEnvelope', type: 'object', properties: [
+                new OA\Property(property: 'data', type: 'object', properties: [
+                    new OA\Property(property: 'token', type: 'string'),
+                    new OA\Property(property: 'user', ref: '#/components/schemas/User'),
+                ]),
             ]),
             new OA\Schema(schema: 'Restaurant', type: 'object', properties: [
                 new OA\Property(property: 'id', type: 'integer'),
@@ -227,6 +244,16 @@ use OpenApi\Attributes as OA;
             new OA\Response(response: 'ServiceUnavailable', description: 'Sarajevo weather data is temporarily unavailable.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorEnvelope')),
             new OA\Response(response: 'Created', description: 'The record was created.', content: new OA\JsonContent(ref: '#/components/schemas/CreatedEnvelope')),
             new OA\Response(response: 'Deleted', description: 'The record was deleted.', content: new OA\JsonContent(ref: '#/components/schemas/DeletedEnvelope')),
+            new OA\Response(response: 'Unauthorized', description: 'A missing, invalid, or expired bearer token was rejected.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorEnvelope')),
+            new OA\Response(response: 'Forbidden', description: 'The authenticated role or ownership check rejected the operation.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorEnvelope')),
+        ],
+        securitySchemes: [
+            new OA\SecurityScheme(
+                securityScheme: 'bearerAuth',
+                type: 'http',
+                scheme: 'bearer',
+                bearerFormat: 'JWT'
+            ),
         ],
         requestBodies: [
             new OA\RequestBody(request: 'CreateUser', description: 'Customer account fields. The service hashes the password and assigns the customer role.', required: true, content: new OA\JsonContent(ref: '#/components/schemas/CreateUser')),

@@ -9,7 +9,8 @@
             "backend/config/",
             "backend/dao/",
             "backend/routes/",
-            "backend/services/"
+            "backend/services/",
+            "backend/middleware/"
         ]
     },
     "config": {

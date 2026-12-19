@@ -15,4 +15,15 @@ final class UserDAO extends BaseDAO
             'role',
         ]);
     }
+
+    public function findByEmail(string $email): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT * FROM users WHERE email = :email LIMIT 1'
+        );
+        $statement->execute(['email' => strtolower(trim($email))]);
+        $record = $statement->fetch();
+
+        return $record === false ? null : $record;
+    }
 }

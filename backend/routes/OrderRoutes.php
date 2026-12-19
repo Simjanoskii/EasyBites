@@ -39,8 +39,8 @@ use OpenApi\Attributes as OA;
 ])]
 final class OrderRoutes
 {
-    public static function register(OrderService $service, ApiLogger $logger): void
+    public static function register(OrderService $service, ApiLogger $logger, ?AuthMiddleware $auth = null, ?RoleMiddleware $roles = null): void
     {
-        ApiRoutes::registerCrud('orders', $service, $logger);
+        ApiRoutes::registerCrud('orders', $service, $logger, $auth, $roles, ['customer', 'admin'], ['customer', 'admin']);
     }
 }

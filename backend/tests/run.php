@@ -80,6 +80,7 @@ $pdo = null;
 
 putenv('EASYBITES_TEST_DB_PATH=' . $databasePath);
 putenv('EASYBITES_TEST_LOG_PATH=' . $logPath);
+putenv('EASYBITES_JWT_SECRET=easybites-local-test-secret-at-least-32-characters');
 $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
 if ($socket === false) {
     throw new RuntimeException('Could not reserve a local test port.');
@@ -118,11 +119,16 @@ function request(
     string $method,
     string $path,
     ?string $body = null,
-    string $origin = 'http://127.0.0.1:5500'
+    string $origin = 'http://127.0.0.1:5500',
+    ?string $token = null
 ): array
 {
-    global $baseUrl;
+    global $baseUrl, $adminToken;
     $headers = ['Accept: application/json', 'Origin: ' . $origin];
+    $effectiveToken = $token ?? $adminToken;
+    if ($effectiveToken !== null && str_starts_with($path, '/api/v1/') && !str_starts_with($path, '/api/v1/auth/')) {
+        $headers[] = 'Authorization: Bearer ' . $effectiveToken;
+    }
     if ($body !== null) {
         $headers[] = 'Content-Type: application/json';
     }
@@ -156,6 +162,8 @@ function jsonBody(array $data): string
     return json_encode($data, JSON_THROW_ON_ERROR);
 }
 
+$adminToken = null;
+
 try {
     $ready = false;
     for ($attempt = 0; $attempt < 50; $attempt++) {
@@ -168,6 +176,61 @@ try {
     }
     check($ready, 'FlightPHP test server starts and serves the restaurant route');
 
+    $seed = new PDO('sqlite:' . $databasePath);
+    $seed->prepare('INSERT INTO users (full_name, email, password_hash, role) VALUES (:name, :email, :hash, :role)')
+        ->execute([
+            'name' => 'EasyBites Admin',
+            'email' => 'admin@example.test',
+            'hash' => password_hash('admin-password-123', PASSWORD_DEFAULT),
+            'role' => 'admin',
+        ]);
+    $seed = null;
+    $adminLogin = request('POST', '/api/v1/auth/login', jsonBody([
+        'email' => 'admin@example.test',
+        'password' => 'admin-password-123',
+    ]));
+    $adminToken = json_decode($adminLogin['body'], true)['data']['token'] ?? null;
+    check($adminLogin['status'] === 200 && is_string($adminToken), 'Admin login issues a JWT');
+
+    $registration = request('POST', '/api/v1/auth/register', jsonBody([
+        'full_name' => 'Regular Customer',
+        'email' => 'regular@example.test',
+        'password' => 'regular-password-123',
+    ]));
+    check($registration['status'] === 201, 'Registration creates a customer and returns 201');
+    $regularUserId = json_decode($registration['body'], true)['data']['id'] ?? 0;
+    $customerLogin = request('POST', '/api/v1/auth/login', jsonBody([
+        'email' => 'regular@example.test',
+        'password' => 'regular-password-123',
+    ]));
+    $customerToken = json_decode($customerLogin['body'], true)['data']['token'] ?? null;
+    check($customerLogin['status'] === 200 && is_string($customerToken), 'Customer login returns a JWT');
+    $failedLogin = request('POST', '/api/v1/auth/login', jsonBody([
+        'email' => 'regular@example.test',
+        'password' => 'wrong-password',
+    ]));
+    check($failedLogin['status'] === 401, 'Failed login is rejected with 401');
+
+    $missingToken = request('POST', '/api/v1/restaurants', jsonBody([
+        'name' => 'Forbidden Restaurant',
+        'address' => 'Sarajevo',
+    ]), 'http://127.0.0.1:5500', '');
+    check($missingToken['status'] === 401, 'Protected route rejects a missing JWT with 401');
+    $invalidToken = request('POST', '/api/v1/restaurants', jsonBody([
+        'name' => 'Forbidden Restaurant',
+        'address' => 'Sarajevo',
+    ]), 'http://127.0.0.1:5500', 'invalid-token');
+    check($invalidToken['status'] === 401, 'Protected route rejects an invalid JWT with 401');
+    $forbidden = request('POST', '/api/v1/restaurants', jsonBody([
+        'name' => 'Forbidden Restaurant',
+        'address' => 'Sarajevo',
+    ]), 'http://127.0.0.1:5500', $customerToken);
+    check($forbidden['status'] === 403, 'Customer JWT is rejected for admin-only CRUD with 403');
+    $expiredJwt = (new JwtService('easybites-local-test-secret-at-least-32-characters', -1))
+        ->issue(['sub' => '1', 'role' => 'customer', 'email' => 'expired@example.test']);
+    $expired = request('GET', '/api/v1/users', null, 'http://127.0.0.1:5500', $expiredJwt);
+    check($expired['status'] === 401, 'Expired JWT is rejected with 401');
+
     $openApiResponse = request('GET', '/openapi.json');
     $openApi = json_decode($openApiResponse['body'], true);
     check($openApiResponse['status'] === 200 && is_array($openApi) && ($openApi['openapi'] ?? null) === '3.0.3', 'OpenAPI document is served as valid JSON');
@@ -179,7 +242,7 @@ try {
         $preflight['status'] === 204
             && in_array('Access-Control-Allow-Origin: http://127.0.0.1:5500', $preflight['headers'], true)
             && in_array('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS', $preflight['headers'], true)
-            && in_array('Access-Control-Allow-Headers: Content-Type', $preflight['headers'], true),
+            && in_array('Access-Control-Allow-Headers: Content-Type, Authorization', $preflight['headers'], true),
         'API preflight allows the configured local frontend'
     );
     $disallowedOrigin = request('OPTIONS', '/api/v1/restaurants', null, 'https://untrusted.example');
@@ -243,6 +306,20 @@ try {
     ]));
     check($orderResponse['status'] === 201, 'Order create returns 201');
     $orderId = json_decode($orderResponse['body'], true)['data']['id'] ?? 0;
+    $customerOrderResponse = request('POST', '/api/v1/orders', jsonBody([
+        'user_id' => 1,
+        'restaurant_id' => $restaurantId,
+        'delivery_address' => 'New Sarajevo',
+        'total' => 999,
+    ]), 'http://127.0.0.1:5500', $customerToken);
+    check($customerOrderResponse['status'] === 201, 'Customer order create binds user_id to the JWT user');
+    $customerOrderId = json_decode($customerOrderResponse['body'], true)['data']['id'] ?? 0;
+    $customerOrderRead = request('GET', '/api/v1/orders/' . $customerOrderId, null, 'http://127.0.0.1:5500', $customerToken);
+    $customerOrderRecord = json_decode($customerOrderRead['body'], true)['data'] ?? [];
+    check((float) ($customerOrderRecord['total'] ?? -1) === 0.0, 'Customer-supplied order total is ignored');
+    check(request('GET', '/api/v1/orders/' . $orderId, null, 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot read another user order');
+    check(request('PUT', '/api/v1/orders/' . $customerOrderId, jsonBody(['status' => 'cancelled']), 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot update privileged order fields');
+    check(request('DELETE', '/api/v1/orders/' . $orderId, null, 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot delete another user order');
     check(request('GET', '/api/v1/orders')['status'] === 200, 'Order list returns 200');
     check(request('GET', '/api/v1/orders/' . $orderId)['status'] === 200, 'Order read returns 200');
     check(request('PUT', '/api/v1/orders/' . $orderId, jsonBody(['status' => 'preparing']))['status'] === 200, 'Order update returns 200');
@@ -252,13 +329,38 @@ try {
         'order_id' => $orderId,
         'menu_item_id' => $menuId,
         'quantity' => 2,
-        'unit_price' => 13,
     ]));
     check($orderItemResponse['status'] === 201, 'Order item create returns 201');
     $orderItemId = json_decode($orderItemResponse['body'], true)['data']['id'] ?? 0;
+    check(request('POST', '/api/v1/order-items', jsonBody([
+        'order_id' => $orderId,
+        'menu_item_id' => $menuId,
+        'quantity' => 1,
+    ]), 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot add an item to another user order');
+    check(request('PUT', '/api/v1/order-items/' . $orderItemId, jsonBody(['quantity' => 9]), 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot update another user order item');
+    check(request('DELETE', '/api/v1/order-items/' . $orderItemId, null, 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot delete another user order item');
+    $ownItemForgedPrice = request('POST', '/api/v1/order-items', jsonBody([
+        'order_id' => $customerOrderId,
+        'menu_item_id' => $menuId,
+        'quantity' => 1,
+        'unit_price' => 0.01,
+    ]), 'http://127.0.0.1:5500', $customerToken);
+    check($ownItemForgedPrice['status'] === 400, 'Customer cannot supply order item unit_price');
+    $ownItemResponse = request('POST', '/api/v1/order-items', jsonBody([
+        'order_id' => $customerOrderId,
+        'menu_item_id' => $menuId,
+        'quantity' => 2,
+    ]), 'http://127.0.0.1:5500', $customerToken);
+    check($ownItemResponse['status'] === 201, 'Customer order item is created with server-derived price');
+    $ownItemId = json_decode($ownItemResponse['body'], true)['data']['id'] ?? 0;
+    $ownItemRead = request('GET', '/api/v1/order-items/' . $ownItemId, null, 'http://127.0.0.1:5500', $customerToken);
+    $ownItemRecord = json_decode($ownItemRead['body'], true)['data'] ?? [];
+    check((float) ($ownItemRecord['unit_price'] ?? -1) === 13.0, 'Order item unit_price is derived from the menu item');
+    check(request('PUT', '/api/v1/order-items/' . $ownItemId, jsonBody(['unit_price' => 0.01]), 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot update order item unit_price');
     check(request('GET', '/api/v1/order-items')['status'] === 200, 'Order item list returns 200');
     check(request('GET', '/api/v1/order-items/' . $orderItemId)['status'] === 200, 'Order item read returns 200');
     check(request('PUT', '/api/v1/order-items/' . $orderItemId, jsonBody(['quantity' => 3]))['status'] === 200, 'Order item update returns 200');
+    check(request('PUT', '/api/v1/order-items/' . $orderItemId, jsonBody(['order_id' => 999999]))['status'] === 400, 'Order item cannot be moved to another order');
     check(request('PUT', '/api/v1/order-items/' . $orderItemId, jsonBody(['quantity' => 0]))['status'] === 400, 'Order item rejects a non-positive quantity');
 
     check(request('POST', '/api/v1/reviews', jsonBody([
@@ -283,6 +385,8 @@ try {
     ]));
     check($reviewResponse['status'] === 201, 'Review create returns 201');
     $reviewId = json_decode($reviewResponse['body'], true)['data']['id'] ?? 0;
+    check(request('PUT', '/api/v1/reviews/' . $reviewId, jsonBody(['rating' => 1]), 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot update another user review');
+    check(request('DELETE', '/api/v1/reviews/' . $reviewId, null, 'http://127.0.0.1:5500', $customerToken)['status'] === 403, 'Customer cannot delete another user review');
     check(request('GET', '/api/v1/reviews')['status'] === 200, 'Review list returns 200');
     check(request('GET', '/api/v1/reviews/' . $reviewId)['status'] === 200, 'Review read returns 200');
     check(request('PUT', '/api/v1/reviews/' . $reviewId, jsonBody(['rating' => 4]))['status'] === 200, 'Review update returns 200');
@@ -330,6 +434,12 @@ try {
     check(request('GET', '/api/v1/weather/sarajevo?mode=timeout')['status'] === 503, 'Provider timeout returns 503');
     check(is_file($logPath . '/info.log') && is_file($logPath . '/error.log'), 'Weather success and failures are logged');
 
+    if ($ownItemId > 0) {
+        check(request('DELETE', '/api/v1/order-items/' . $ownItemId)['status'] === 200, 'Customer-owned order item cleanup returns 200');
+    }
+    if ($customerOrderId > 0) {
+        check(request('DELETE', '/api/v1/orders/' . $customerOrderId)['status'] === 200, 'Customer-owned order cleanup returns 200');
+    }
     foreach ([
         ['/api/v1/order-items/' . $orderItemId, 'order item'],
         ['/api/v1/reviews/' . $reviewId, 'review'],
@@ -344,6 +454,27 @@ try {
     check(request('PUT', '/api/v1/restaurants/' . $restaurantId, jsonBody(['name' => 'Missing']))['status'] === 404, 'Updating a missing record returns 404');
     check(request('DELETE', '/api/v1/restaurants/' . $restaurantId)['status'] === 404, 'Deleting a missing record returns 404');
 
+    $infoLog = is_file($logPath . '/info.log') ? file_get_contents($logPath . '/info.log') : '';
+    $errorLog = is_file($logPath . '/error.log') ? file_get_contents($logPath . '/error.log') : '';
+    $requestFieldsPresent = false;
+    foreach (preg_split('/\R/', (string) $infoLog) ?: [] as $rawLine) {
+        $line = json_decode($rawLine, true);
+        if (is_array($line) && isset($line['context']['method'], $line['context']['route'], $line['context']['status'], $line['context']['user'], $line['context']['role'], $line['context']['duration_ms'])) {
+            $requestFieldsPresent = true;
+            break;
+        }
+    }
+    check($requestFieldsPresent, 'Info log contains request time, method, route, status, user, role, and duration');
+    check(strpos((string) $errorLog, '401') !== false && strpos((string) $errorLog, '403') !== false, 'Error log records authentication and authorization rejections');
+    $allLogText = (string) $infoLog . (string) $errorLog;
+    check(
+        strpos($allLogText, 'regular-password-123') === false
+            && strpos($allLogText, 'admin-password-123') === false
+            && strpos($allLogText, 'easybites-local-test-secret') === false
+            && strpos($allLogText, $customerToken) === false,
+        'Logs omit passwords, JWTs, and signing secrets'
+    );
+
     $pdo = new PDO('sqlite:' . $databasePath);
     $pdo->exec('DROP TABLE users');
     $pdo = null;
@@ -352,6 +483,32 @@ try {
     check(strpos($databaseFailure['body'], 'SQL') === false && strpos($databaseFailure['body'], $databasePath) === false, 'Database error response does not expose internals');
 
     $specPaths = $openApi['paths'] ?? [];
+    $bearerSecurity = $openApi['security'] ?? [];
+    check(
+        in_array('bearerAuth', array_keys($bearerSecurity[0] ?? []), true),
+        'OpenAPI declares global bearer JWT security'
+    );
+    foreach ([
+        ['/api/v1/auth/register', 'post'],
+        ['/api/v1/auth/login', 'post'],
+        ['/api/v1/restaurants', 'get'],
+        ['/api/v1/menu-items', 'get'],
+        ['/api/v1/reviews', 'get'],
+        ['/api/v1/weather/sarajevo', 'get'],
+    ] as [$publicPath, $publicMethod]) {
+        $operation = $specPaths[$publicPath][$publicMethod] ?? [];
+        check(array_key_exists('security', $operation) && $operation['security'] === [], 'OpenAPI keeps ' . $publicPath . ' public');
+    }
+    foreach ([
+        ['/api/v1/users', 'post'],
+        ['/api/v1/restaurants', 'post'],
+        ['/api/v1/orders', 'post'],
+        ['/api/v1/order-items', 'post'],
+        ['/api/v1/reviews', 'post'],
+    ] as [$protectedPath, $protectedMethod]) {
+        $operation = $specPaths[$protectedPath][$protectedMethod] ?? [];
+        check(!array_key_exists('security', $operation) || $operation['security'] !== [], 'OpenAPI protects ' . $protectedPath);
+    }
     $expectedOperations = [
         '/api/v1/users' => ['get', 'post'],
         '/api/v1/users/{id}' => ['get', 'put', 'delete'],

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use OpenApi\Attributes as OA;
 
-#[OA\Get(path: '/api/v1/reviews', tags: ['Reviews'], summary: 'List reviews', responses: [
+#[OA\Get(path: '/api/v1/reviews', tags: ['Reviews'], summary: 'List reviews', security: [], responses: [
     new OA\Response(response: 200, description: 'Review collection.', content: new OA\JsonContent(ref: '#/components/schemas/ReviewCollection')),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
@@ -13,7 +13,7 @@ use OpenApi\Attributes as OA;
     new OA\Response(ref: '#/components/responses/BadRequest', response: '400'),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
-#[OA\Get(path: '/api/v1/reviews/{id}', tags: ['Reviews'], summary: 'Get a review', parameters: [
+#[OA\Get(path: '/api/v1/reviews/{id}', tags: ['Reviews'], summary: 'Get a review', security: [], parameters: [
     new OA\Parameter(name: 'id', in: 'path', required: true, description: 'Positive review record ID.', schema: new OA\Schema(type: 'integer', minimum: 1)),
 ], responses: [
     new OA\Response(response: 200, description: 'Review record.', content: new OA\JsonContent(ref: '#/components/schemas/ReviewEnvelope')),
@@ -39,8 +39,8 @@ use OpenApi\Attributes as OA;
 ])]
 final class ReviewRoutes
 {
-    public static function register(ReviewService $service, ApiLogger $logger): void
+    public static function register(ReviewService $service, ApiLogger $logger, ?AuthMiddleware $auth = null, ?RoleMiddleware $roles = null): void
     {
-        ApiRoutes::registerCrud('reviews', $service, $logger);
+        ApiRoutes::registerCrud('reviews', $service, $logger, $auth, $roles, null, ['customer', 'admin']);
     }
 }

@@ -31,4 +31,13 @@ final class OrderDAO extends BaseDAO
 
         return $statement->fetchColumn() !== false;
     }
+
+    public function findAllForUser(int $userId): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT * FROM orders WHERE user_id = :user_id ORDER BY id ASC'
+        );
+        $statement->execute(['user_id' => $userId]);
+        return $statement->fetchAll();
+    }
 }

@@ -7,6 +7,16 @@ final class ApiApplication
     public static function register(PDO $pdo, ?WeatherService $weather = null, ?ApiLogger $logger = null): void
     {
         $logger = $logger ?? new ApiLogger();
+        $jwt = new JwtService();
+        $auth = new AuthMiddleware($jwt, $logger);
+        $roles = new RoleMiddleware($logger);
+        $requestLogger = new RequestLoggerMiddleware($logger);
+        Flight::before('start', static function () use ($requestLogger): void {
+            $requestLogger->start();
+        });
+        Flight::after('start', static function () use ($requestLogger): void {
+            $requestLogger->finish();
+        });
         Flight::map('error', static function (Throwable $exception) use ($logger): void {
             ApiErrorHandler::handle($exception, $logger);
         });
@@ -28,12 +38,13 @@ final class ApiApplication
         $orderItems = new OrderItemDAO($pdo);
         $reviews = new ReviewDAO($pdo);
 
-        UserRoutes::register(new UserService($users), $logger);
-        RestaurantRoutes::register(new RestaurantService($restaurants), $logger);
-        MenuItemRoutes::register(new MenuItemService($menuItems, $restaurants), $logger);
-        OrderRoutes::register(new OrderService($orders, $users, $restaurants), $logger);
-        OrderItemRoutes::register(new OrderItemService($orderItems, $orders, $menuItems), $logger);
-        ReviewRoutes::register(new ReviewService($reviews, $users, $restaurants, $orders), $logger);
+        AuthRoutes::register(new AuthService($users, $jwt), $logger, $jwt);
+        UserRoutes::register(new UserService($users), $logger, $auth, $roles);
+        RestaurantRoutes::register(new RestaurantService($restaurants), $logger, $auth, $roles);
+        MenuItemRoutes::register(new MenuItemService($menuItems, $restaurants), $logger, $auth, $roles);
+        OrderRoutes::register(new OrderService($orders, $users, $restaurants), $logger, $auth, $roles);
+        OrderItemRoutes::register(new OrderItemService($orderItems, $orders, $menuItems), $logger, $auth, $roles);
+        ReviewRoutes::register(new ReviewService($reviews, $users, $restaurants, $orders), $logger, $auth, $roles);
         WeatherRoutes::register($weather ?? new WeatherService(null, $logger), $logger);
         DocumentationRoutes::register($logger);
     }

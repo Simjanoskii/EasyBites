@@ -60,5 +60,10 @@ abstract class EntityService
         }
     }
 
+    protected function getDao(): BaseDAO
+    {
+        return $this->dao;
+    }
+
     abstract protected function validate(array $data, bool $creating): array;
 }

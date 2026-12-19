@@ -8,6 +8,7 @@ use OpenApi\Attributes as OA;
     path: '/openapi.json',
     tags: ['Documentation'],
     summary: 'Return the generated OpenAPI document',
+    security: [],
     responses: [
         new OA\Response(response: 200, description: 'Generated OpenAPI JSON document.'),
         new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
@@ -17,6 +18,7 @@ use OpenApi\Attributes as OA;
     path: '/docs/swagger.php',
     tags: ['Documentation'],
     summary: 'Return the generated OpenAPI document for Swagger UI',
+    security: [],
     responses: [
         new OA\Response(response: 200, description: 'Generated OpenAPI JSON document.'),
         new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
@@ -26,6 +28,7 @@ use OpenApi\Attributes as OA;
     path: '/docs',
     tags: ['Documentation'],
     summary: 'View interactive Swagger UI documentation',
+    security: [],
     responses: [
         new OA\Response(response: 200, description: 'Swagger UI HTML page.'),
         new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
