@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use OpenApi\Attributes as OA;
 
-#[OA\Get(path: '/api/v1/menu-items', tags: ['Menu items'], summary: 'List menu items', responses: [
+#[OA\Get(path: '/api/v1/menu-items', tags: ['Menu items'], summary: 'List menu items', security: [], responses: [
     new OA\Response(response: 200, description: 'Menu item collection.', content: new OA\JsonContent(ref: '#/components/schemas/MenuItemCollection')),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
@@ -13,7 +13,7 @@ use OpenApi\Attributes as OA;
     new OA\Response(ref: '#/components/responses/BadRequest', response: '400'),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
-#[OA\Get(path: '/api/v1/menu-items/{id}', tags: ['Menu items'], summary: 'Get a menu item', parameters: [
+#[OA\Get(path: '/api/v1/menu-items/{id}', tags: ['Menu items'], summary: 'Get a menu item', security: [], parameters: [
     new OA\Parameter(name: 'id', in: 'path', required: true, description: 'Positive menu item record ID.', schema: new OA\Schema(type: 'integer', minimum: 1)),
 ], responses: [
     new OA\Response(response: 200, description: 'Menu item record.', content: new OA\JsonContent(ref: '#/components/schemas/MenuItemEnvelope')),
@@ -39,8 +39,8 @@ use OpenApi\Attributes as OA;
 ])]
 final class MenuItemRoutes
 {
-    public static function register(MenuItemService $service, ApiLogger $logger): void
+    public static function register(MenuItemService $service, ApiLogger $logger, ?AuthMiddleware $auth = null, ?RoleMiddleware $roles = null): void
     {
-        ApiRoutes::registerCrud('menu-items', $service, $logger);
+        ApiRoutes::registerCrud('menu-items', $service, $logger, $auth, $roles);
     }
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use OpenApi\Attributes as OA;
 
-#[OA\Get(path: '/api/v1/restaurants', tags: ['Restaurants'], summary: 'List restaurants', responses: [
+#[OA\Get(path: '/api/v1/restaurants', tags: ['Restaurants'], summary: 'List restaurants', security: [], responses: [
     new OA\Response(response: 200, description: 'Restaurant collection.', content: new OA\JsonContent(ref: '#/components/schemas/RestaurantCollection')),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
@@ -13,7 +13,7 @@ use OpenApi\Attributes as OA;
     new OA\Response(ref: '#/components/responses/BadRequest', response: '400'),
     new OA\Response(ref: '#/components/responses/ServerError', response: '500'),
 ])]
-#[OA\Get(path: '/api/v1/restaurants/{id}', tags: ['Restaurants'], summary: 'Get a restaurant', parameters: [
+#[OA\Get(path: '/api/v1/restaurants/{id}', tags: ['Restaurants'], summary: 'Get a restaurant', security: [], parameters: [
     new OA\Parameter(name: 'id', in: 'path', required: true, description: 'Positive restaurant record ID.', schema: new OA\Schema(type: 'integer', minimum: 1)),
 ], responses: [
     new OA\Response(response: 200, description: 'Restaurant record.', content: new OA\JsonContent(ref: '#/components/schemas/RestaurantEnvelope')),
@@ -39,8 +39,8 @@ use OpenApi\Attributes as OA;
 ])]
 final class RestaurantRoutes
 {
-    public static function register(RestaurantService $service, ApiLogger $logger): void
+    public static function register(RestaurantService $service, ApiLogger $logger, ?AuthMiddleware $auth = null, ?RoleMiddleware $roles = null): void
     {
-        ApiRoutes::registerCrud('restaurants', $service, $logger);
+        ApiRoutes::registerCrud('restaurants', $service, $logger, $auth, $roles);
     }
 }

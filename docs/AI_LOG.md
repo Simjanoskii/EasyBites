@@ -1,5 +1,26 @@
 # AI Log
 
+## Milestone 4 — Authentication, authorization, middleware, logging, and connected frontend
+
+### Tools and tasks
+
+- **Tools:** GitHub Copilot App (Auto mode; concrete model not recorded), PHP 8.5.12 CLI and built-in test server with PDO SQLite/PDO MySQL, Composer 2.11.1, FlightPHP 3.19.5, MySQL 9.1.0, Node.js 24.16.0, curl, and Git.
+- **Task:** Added JWT registration/login, reusable authentication and role middleware, request/error logging, role-protected entity routes, frontend API service modules, SPA auth/checkout/profile/admin API flows, 401/403 handling, and M4 documentation updates.
+- **Important prompt (verbatim excerpts):**
+  - “danas imamo novi milestone” followed by confirmation “Da, M4 — slijedi postojeću specifikaciju”.
+  - “First inspect the actual repository baseline and determine precisely which M4 requirements are already implemented vs missing.”
+  - The attached M4 PDF was confirmed as the exact rubric authority: authentication 1 pt, authorization 0.5 pt, middleware 1 pt, logging 1 pt, connected frontend 1.5 pt.
+
+### Where the AI was wrong or produced poor output
+
+1. **The first FlightPHP hook registration passed object/method arrays to `Flight::before()` and `Flight::after()`.** The PHP test server raised `ReflectionFunction::__construct(): Argument #1 must be of type Closure|string, array given` during application startup, so no routes could serve. This was detected from the fatal server output. The hooks were changed to closures that call the reusable request logger methods.
+2. **The first JWT middleware read `Authorization` through a `$request->headers[...]` property assumption.** Protected requests returned `Missing authentication token` even when the test helper sent a valid bearer token. Reading the actual FlightPHP request implementation showed that its supported header API reads `HTTP_AUTHORIZATION`; middleware was changed to `Flight::request()->getHeader('Authorization')`, and the suite passed valid admin requests.
+3. **The first end-to-end checkout request still sent `unit_price`, which the corrected API intentionally rejects because prices must come from the selected menu item.** The browser showed a safe unsupported-field error, and database inspection found a zero-total order left behind after item creation failed. The frontend stopped sending `unit_price`, and checkout now removes the partially created order if item creation fails. A browser retest placed an order with the server-derived 12.50 total and item price; cleanup behavior is covered by checkout service tests.
+4. **The admin overview initially counted every account as a registered customer.** Browser verification with one customer and one admin showed a count of 2 despite only one customer role. The metric was changed to count only customer accounts, and a retest confirmed the displayed count was 1.
+5. **The staged UI review found API-backed restaurant/menu text inserted into HTML without escaping, including cart labels.** Reviewing the newly dynamic rendering exposed the risk; dynamic text is now escaped and cart keys use numeric entity IDs instead of menu names.
+
+**Verification:** The isolated SQLite/FlightPHP suite passed 119 checks, including registration/login, password hashing, JWT issuance and expiry, missing/invalid JWT `401`, customer/admin `403`, cross-user order/item/review ownership, server-derived order item prices and recalculated totals, prevention of order-item moves between orders, CRUD authorization, CORS, request/error logging and secret redaction, public/protected OpenAPI security metadata, existing CRUD/validation behavior, weather behavior, OpenAPI coverage, and component references. Frontend checkout and weather tests passed all 6 tests; PHP and JavaScript syntax checks passed; Composer validation passed with only the existing no-license recommendation. In a separate manual browser retest against an isolated SQLite-backed API, customer and admin registration/login, customer/admin route guards, customer-only order visibility, admin order status updates, all six admin panels, CRUD for Users/Reviews/Menu items/Restaurants, order-item quantity/delete total recalculation, checkout and checkout cleanup were exercised; the dashboard customer count was confirmed against one customer and one admin. A separate disposable MySQL 9.1 instance was initialized without using the XAMPP datadir or any existing database; the actual HTTP API passed registration (201), login (200), order create (201), order-item create (201), and order read (200), deriving unit price 8.50 and total 17.00 despite a submitted total of 999. The temporary server, config, and datadir were removed. No XAMPP instance, deployment URL, merge, or LMS submission was verified.
+
 ## Milestone 1 — Initial setup, static frontend, and database planning
 
 ### Tools and tasks

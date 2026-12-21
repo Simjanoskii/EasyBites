@@ -2,7 +2,7 @@
 
 EasyBites is a local food-delivery project for Sarajevo, Bosnia and Herzegovina. It helps people discover the city's neighbourhood restaurants and, eventually, order from them.
 
-> **Milestone 3 status:** The backend has validated services and FlightPHP CRUD endpoints for all six database entities, an OpenAPI 3 specification with a Swagger UI page, and a Sarajevo weather/dining suggestion feature backed by Open-Meteo. The Discover page consumes the weather endpoint. Other restaurant, menu, basket, order, profile, sign-in, and admin screens remain static demonstrations and do not persist data.
+> **Milestone 4 status:** JWT registration/login, reusable authentication and role middleware, request/error middleware, and info/error logging are implemented. The SPA uses frontend API service modules for auth, restaurant/menu, order, user, review, order-item, and weather operations, and includes 401/403 handling and role-aware admin controls.
 
 ## Project structure
 
@@ -14,6 +14,7 @@ backend/
   logs/         Ignored runtime info and error logs
   public/       FlightPHP entry point, Apache rewrite rules, and OpenAPI/Swagger documentation
   routes/       Per-entity CRUD routes, error handlers, and HTTP request/response helpers
+  middleware/   JWT authentication, role authorization, and request logging
   services/     Validation, business rules, logging, weather integration
   tests/        Isolated SQLite-backed HTTP integration checks
 docs/
@@ -36,7 +37,9 @@ Each entity has a DAO inheriting prepared-statement CRUD operations from `BaseDA
 
 ## Roles and test accounts
 
-The schema defines **customer** and **admin** roles. M3 customer creation hashes passwords server-side; password hashes are omitted from API responses, and the M3 API does not accept role changes. There are no seeded or working login accounts yet. Authentication, JWTs, and role authorization belong to Milestone 4; the API is currently unauthenticated and is for local development only. **Do not expose it to the internet.**
+The schema defines **customer** and **admin** roles. Registration creates customer accounts with `password_hash()` and login issues a signed JWT. Protected writes require authentication; admin-only entity CRUD requires the `admin` role. User, order, and order-item reads are role-protected, with customers able to access customer operations and admins able to manage all entities. Password hashes and bearer tokens are never returned or logged. The API is local-development only. **Do not expose it to the internet.**
+
+For local testing, register a customer through `POST /api/v1/auth/register`, then login through `POST /api/v1/auth/login`. The isolated integration suite creates a temporary admin account named `admin@example.test` and a temporary customer account only inside its SQLite database; those accounts are not seeded into MySQL and are not deployed credentials.
 
 ## External API
 
@@ -67,7 +70,7 @@ Install PHP 8.2 or newer with PDO MySQL and SQLite extensions, MySQL 8.0.16 or n
      TO 'easybites_app'@'127.0.0.1';
    ```
 
-4. Copy the safe configuration template and set the matching local database password:
+4. Copy the safe configuration template and set the matching local database password and a random JWT signing secret of at least 32 characters:
 
    ```sh
    cp backend/config/config.example.php backend/config/config.php
@@ -89,24 +92,25 @@ Install PHP 8.2 or newer with PDO MySQL and SQLite extensions, MySQL 8.0.16 or n
 
    Open `http://127.0.0.1:5500`. The weather service base URL is in the `easybites-api-base-url` meta tag in `frontend/index.html`. The API allows local frontend origins on ports 5500 and 8080.
 
-The backend is not configured for production hosting. Its current CRUD endpoints have no authentication or authorization, and the frontend entity screens are not connected to them. Do not use this M3 state for public deployment or real customer data.
+The backend is not configured for production hosting. It must be used only on a local development server. Configure `jwt.secret` outside source control and do not use the example signing value.
 
 ## API documentation
 
 After starting the backend, open the interactive Swagger UI at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). The OpenAPI JSON is generated from PHP 8.2 attributes and is available at [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json) or `/docs/swagger.php`; its server URL follows the request host and base path. The Swagger UI assets load from a pinned CDN and require an internet connection.
 
-CRUD endpoints are available under `/api/v1/` for `users`, `restaurants`, `menu-items`, `orders`, `order-items`, and `reviews`, with collection and record routes. The weather endpoint is `/api/v1/weather/sarajevo`. M3 does not implement authentication, so `401`/`403` authorization responses are not yet applicable.
+Authentication endpoints are `POST /api/v1/auth/register` and `POST /api/v1/auth/login`. CRUD endpoints remain under `/api/v1/` for `users`, `restaurants`, `menu-items`, `orders`, `order-items`, and `reviews`. Protected requests use `Authorization: Bearer <JWT>`. Missing or invalid/expired tokens return `401`; disallowed roles return `403`. The weather endpoint is `GET /api/v1/weather/sarajevo`.
 
 ## Verification
 
-Run the isolated CRUD, validation, HTTP status, failure handling, OpenAPI-reference, and weather-stub integration checks:
+Run the isolated auth, authorization, CRUD, validation, HTTP status, logging, failure handling, OpenAPI-reference, and weather-stub integration checks:
 
 ```sh
 php backend/tests/run.php
-node --test frontend/tests/weather-service.test.js
+node --test frontend/tests/weather-service.test.js frontend/tests/checkout-service.test.js
+composer validate --no-check-publish
 ```
 
-The backend integration suite uses a temporary SQLite database; it does not replace testing against the project's MySQL/XAMPP configuration.
+The backend integration suite uses a temporary SQLite database and currently contains 119 passing checks, including cross-user ownership, expiry, request/error log, secret-redaction, server-derived order money, OpenAPI security/public-route, and order-item move assertions. Frontend service tests cover weather handling and checkout rollback. These tests do not replace testing against the project's MySQL/XAMPP configuration.
 
 ## Deployment and course submission
 
